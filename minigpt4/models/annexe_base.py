@@ -66,7 +66,7 @@ class Classifier(nn.Module):
 
 from .depth_anything_v2.dpt import DepthAnythingV2
 
-def load_depth_model():
+def load_depth_model(depth_ckpt_path):
     model_configs = {
     'vits': {'encoder': 'vits', 'features': 64, 'out_channels': [48, 96, 192, 384]},
     'vitb': {'encoder': 'vitb', 'features': 128, 'out_channels': [96, 192, 384, 768]},
@@ -76,7 +76,7 @@ def load_depth_model():
 
     encoder = 'vitb' # or 'vits', 'vitb', 'vitg'
     model = DepthAnythingV2(**model_configs[encoder])
-    model.load_state_dict(torch.load(f"/home/suyuejiao/MiniGPT-4/minigpt4/models/checkponits/depth_anything_v2_vitb.pth", weights_only=True,map_location='cpu'))
+    model.load_state_dict(torch.load(depth_ckpt_path, weights_only=True, map_location="cpu"))
 
     for name, param in model.named_parameters():
         # print(name)
@@ -140,10 +140,14 @@ class ANNEXEBase(BaseModel):
         lora_dropout=0.05,
     ):
         super().__init__()
-        
-        self.output_visulization_folder = '/mnt/nvme1/suyuejiao/Final_rgbd_dataset/ANNEXE/MiniGPT-4/results/new/'
-        os.makedirs(self.output_visulization_folder+'depth/',exist_ok=True)
-        os.makedirs(self.output_visulization_folder+'mask/',exist_ok=True)
+
+        current_device_id = int(os.environ.get("LOCAL_RANK", 0))
+        if torch.cuda.is_available():
+            torch.cuda.set_device(current_device_id)
+
+        self.output_visulization_folder = os.environ.get("ANNEXE_OUTPUT_VIS_DIR", "results/new/")
+        os.makedirs(os.path.join(self.output_visulization_folder, "depth"), exist_ok=True)
+        os.makedirs(os.path.join(self.output_visulization_folder, "mask"), exist_ok=True)
 
         self.llama_model, self.llama_tokenizer = self.init_llm(
             llama_model_path=llama_model,
@@ -176,7 +180,11 @@ class ANNEXEBase(BaseModel):
         #     if 'prompt_encoder' in name:
         #         param.requires_grad = False
 
-        self.depth_estimation_model = load_depth_model()
+        depth_ckpt_path = os.environ.get(
+            "ANNEXE_DEPTH_CKPT",
+            "minigpt4/models/checkponits/depth_anything_v2_vitb.pth",
+        )
+        self.depth_estimation_model = load_depth_model(depth_ckpt_path)
 
         self.mask_decoder = MaskDecoder()
         self.linear_layer = nn.Linear(768, 256)
@@ -494,19 +502,21 @@ class ANNEXEBase(BaseModel):
         # ===============Depth===========
         depth, image_features = self.depth_estimation_model(samples['image']) # this image_features is a tuple, which is [B, 768] for the last layer
 
-        depth_norm = (depth-depth.min())/(depth.max()-depth.min()) # normalize the depth prediction
-        depth_gt = samples['depth']
+        depth_norm = (depth - depth.min()) / (depth.max() - depth.min() + 1e-6)  # normalize the depth prediction
+        depth_gt = samples['depth'].to(depth_norm.device)
+        if depth_gt.ndim == 4 and depth_gt.shape[1] == 1:
+            depth_gt = depth_gt.squeeze(1)
         huber_loss = nn.L1Loss()
         depth_loss = huber_loss(depth_norm, depth_gt)
         loss['depth_loss'] = depth_loss*0.5
         depth = depth_norm*255
         img_path = samples['image_path']
-        for i in range(4):
+        for i in range(depth.shape[0]):
             depth_i = depth[i]
             depth_i = depth_i.cpu().detach().numpy().astype(np.uint8)
             depth_i = Image.fromarray(depth_i.squeeze())
             filename = img_path[i].split('/')[-1].split('.')[0]
-            depth_i.save(self.output_visulization_folder+'depth/'+str(filename)+'.png')
+            depth_i.save(os.path.join(self.output_visulization_folder, "depth", f"{filename}.png"))
 
         #============with_mask classification==========
         max_ = 400
@@ -564,12 +574,11 @@ class ANNEXEBase(BaseModel):
             msk = Image.fromarray(msk.squeeze())
             
             filename = img_path[i].split('/')[-1].split('.')[0]
-            msk.save(self.output_visulization_folder+'mask/'+str(filename)+'.png')
+            msk.save(os.path.join(self.output_visulization_folder, "mask", f"{filename}.png"))
        
         criterion = nn.CrossEntropyLoss()
         loss_mask = criterion(output_mask, mask_gt.long())
         loss['mask_loss'] = loss_mask*3
-        print(loss_mask)
 
 
         sum_loss = 0
@@ -716,7 +725,7 @@ class ANNEXEBase(BaseModel):
         images = images.to(self.device)
         depth, image_features = self.depth_estimation_model(images) # this image_features is a tuple, which is [B, 768] for the last layer
         # print("===depth pred shape ===",depth.shape) #torch.Size([4, 448, 448])
-        depth_norm = (depth-depth.min())/(depth.max()-depth.min()) # normalize the depth prediction
+        depth_norm = (depth - depth.min()) / (depth.max() - depth.min() + 1e-6)  # normalize the depth prediction
         # depth visualization 
         depth = depth_norm*255
         for i in range(bsz):
@@ -725,7 +734,7 @@ class ANNEXEBase(BaseModel):
             depth_i = depth_i.cpu().detach().numpy().astype(np.uint8)
             depth_i = Image.fromarray(depth_i.squeeze())
             filename = image_path[i].split('/')[-1].split('.')[0]
-            depth_i.save(self.output_visulization_folder+'depth/'+str(filename)+'.png')
+            depth_i.save(os.path.join(self.output_visulization_folder, "depth", f"{filename}.png"))
         answers['depth_norm'] = depth_norm
 
         
@@ -735,9 +744,8 @@ class ANNEXEBase(BaseModel):
         bsz, c, hw = cond_embeds_vqa.shape
         h = w = int(math.sqrt(hw))
         reshaped_tensor = cond_embeds_vqa.view(bsz, c, h,-1)
-        random_indices = torch.randperm(c)[:256]  # 随机选择 256 个索引
+        random_indices = torch.randperm(c)[:256]  # 选 256 
         select_feature = reshaped_tensor[:, random_indices, :, :]
-        print(select_feature.shape) 
         with_mask_pred = self.with_mask_classfier(select_feature.float())
         with_mask_pred = torch.sigmoid(with_mask_pred)
         answers['with_mask'] = with_mask_pred
@@ -763,7 +771,6 @@ class ANNEXEBase(BaseModel):
         input_feature_mask = input_feature_mask.view(b,c,h,w)
         output_mask = self.mask_decoder(input_feature_mask)
         output_mask = output_mask * with_mask_pred.unsqueeze(1).unsqueeze(2)
-        print("output mask shape**************",output_mask.shape) #torch.Size([4, 4, 1080, 1920])
         answers['mask'] = output_mask
 
         return answers

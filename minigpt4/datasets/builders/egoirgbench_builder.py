@@ -167,10 +167,15 @@ class EgoIRGBenchDatasetBuilder(BaseDatasetBuilder):
 
             # visual data storage path
             vis_path = vis_info.storage
+            depth_path = build_info.get("depth", {}).get("storage", None)
+            mask_path = build_info.get("masks", {}).get("storage", None)
 
             if not os.path.isabs(vis_path):
-                # vis_path = os.path.join(utils.get_cache_path(), vis_path)
                 vis_path = utils.get_cache_path(vis_path)
+            if depth_path is not None and not os.path.isabs(depth_path):
+                depth_path = utils.get_cache_path(depth_path)
+            if mask_path is not None and not os.path.isabs(mask_path):
+                mask_path = utils.get_cache_path(mask_path)
 
             if not os.path.exists(vis_path):
                 warnings.warn("storage path {} does not exist.".format(vis_path))
@@ -182,6 +187,8 @@ class EgoIRGBenchDatasetBuilder(BaseDatasetBuilder):
                 text_processor=text_processor,
                 ann_paths=ann_paths,
                 vis_root=vis_path,
+                depth_folder=depth_path,
+                mask_folder=mask_path,
             )
 
         return datasets

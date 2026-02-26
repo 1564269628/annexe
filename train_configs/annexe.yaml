@@ -1,7 +1,7 @@
 model:
   arch: annexe
   model_type: pretrain
-  max_txt_len: 1024
+  max_txt_len: 512
   image_size: 448
   end_sym: "</s>"
   prompt_template: '[INST] {} [/INST] '
@@ -53,6 +53,7 @@ run:
   max_epoch: 320
   num_workers: 6
   warmup_steps: 1000
+  accum_grad_iters: 2
   iters_per_epoch: 2544
 
   seed: 42
@@ -67,10 +68,10 @@ run:
   test_splits: ['test']
 
   device: "cuda"
-  world_size: 1
+  world_size: 3
   dist_url: "env://"
   distributed: True
 
-  wandb_log: True
+  wandb_log: False
   job_name: annexe
 
