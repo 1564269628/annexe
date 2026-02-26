@@ -67,7 +67,8 @@ class RunnerBase:
     @property
     def device(self):
         if self._device is None:
-            self._device = torch.device(self.config.run_cfg.device)
+            local_rank = int(os.environ.get("LOCAL_RANK", 0))
+            self._device = torch.device(f"cuda:{local_rank}")
 
         return self._device
 
@@ -87,9 +88,13 @@ class RunnerBase:
             # distributed training wrapper
             if self.use_distributed:
                 if self._wrapped_model is None:
+                    local_rank = int(os.environ.get("LOCAL_RANK", 0))
                     self._wrapped_model = DDP(
-                        self._model, device_ids=[self.config.run_cfg.gpu], find_unused_parameters=True
+                        self._model,
+                        device_ids=[local_rank],
+                        find_unused_parameters=False,
                     )
+                    self._wrapped_model._set_static_graph()
             else:
                 self._wrapped_model = self._model
 
@@ -104,7 +109,6 @@ class RunnerBase:
             for n, p in self.model.named_parameters():
                 if not p.requires_grad:
                     continue  # frozen weights
-                print(n)
                 if p.ndim < 2 or "bias" in n or "ln" in n or "bn" in n:
                     p_non_wd.append(p)
                 else:
@@ -341,7 +345,6 @@ class RunnerBase:
     @property
     def train_loader(self):
         train_dataloader = self.dataloaders["train"]
-        print(train_dataloader, self.dataloaders)
 
         return train_dataloader
     
@@ -510,7 +513,6 @@ class RunnerBase:
        
         def _create_loader(dataset, num_workers, bsz, is_train, collate_fn):
             # create a single dataloader for each split
-                    print("2222")
                     if self.use_distributed:
                         sampler = DistributedSampler(
                             dataset,
@@ -524,7 +526,6 @@ class RunnerBase:
                     else:
                         sampler = None
 
-                    bsz=4
                     loader = DataLoader(
                         dataset,
                         batch_size=bsz,
@@ -542,18 +543,13 @@ class RunnerBase:
 
         loaders = []
 
-        print(collate_fns)
         for dataset, bsz, is_train, collate_fn in zip(
             datasets, batch_sizes, is_trains, collate_fns
         ):
-            print(collate_fn)
             if isinstance(dataset, list) or isinstance(dataset, tuple) :
-                print("*!***", is_train)
                 if hasattr(dataset[0], 'sample_ratio') and dataset_ratios is None:
                     dataset_ratios = [d.sample_ratio for d in dataset]
                     if is_train:
-                        for i, d in enumerate(dataset):
-                            print("***",bsz[i], collate_fn[i])
                         loader = MultiIterLoader(
                             loaders=[
                                 _create_loader(d, num_workers, bsz[i], is_train, collate_fn[i])
@@ -640,7 +636,6 @@ class RunnerBase:
             self.scaler.load_state_dict(checkpoint["scaler"])
 
         self.start_epoch = checkpoint["epoch"] + 1
-        print("resume the checkpoint")
         logging.info("Resume checkpoint from {}".format(url_or_filename))
 
     @main_process

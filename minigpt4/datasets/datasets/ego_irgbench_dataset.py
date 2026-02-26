@@ -23,35 +23,37 @@ class EgoIRGBenchDataset(Dataset):
         self.vis_root = vis_root
         self.qa_folder = ann_paths
         self.rgb_folder = vis_root
-        self.depth_folder = "path/to/dataset/depth/folder/"
-        self.mask_folder = "path/to/dataset/mask/folder/"
+        self.depth_folder = depth_folder or os.environ.get("EGOIRGBENCH_DEPTH_ROOT", "path/to/dataset/depth/folder/")
+        self.mask_folder = mask_folder or os.environ.get("EGOIRGBENCH_MASK_ROOT", "path/to/dataset/mask/folder/")
 
         data_list = []
         for json_filename in os.listdir(self.qa_folder):
-            data_info = dict()
             image_filaneme = json_filename.split('.')[0]
-        
-            data_info['img_path'] = os.path.join(self.rgb_folder, image_filaneme+'.jpg')  
-            data_info['depth_path'] = os.path.join(self.depth_folder, image_filaneme+'.png')
-            data_info['msk_path'] = os.path.join(self.mask_folder, image_filaneme+'.png')
-            assert osp.isfile(data_info['img_path'])
-            assert osp.isfile(data_info['depth_path'])
-            assert osp.isfile(data_info['msk_path'])
+            img_path = os.path.join(self.rgb_folder, image_filaneme + '.jpg')
+            depth_path = os.path.join(self.depth_folder, image_filaneme + '.png')
+            msk_path = os.path.join(self.mask_folder, image_filaneme + '.png')
+            assert osp.isfile(img_path)
+            assert osp.isfile(depth_path)
+            assert osp.isfile(msk_path)
 
             with open(os.path.join(self.qa_folder, json_filename), 'r') as json_file:
                 json_data = json.load(json_file)
-                for i in range(len(json_data)):
-                    json_data_i = json_data[i]
+                for json_data_i in json_data:
                     len_question = len(json_data_i['questions'])
                     random_number = random.randint(1, len_question)
-                    data_info['masks_idx'] = json_data_i['masks_idx']
-                    data_info['with_mask'] = json_data_i['with_mask']
-                    data_info['caption'] = json_data_i['caption']
-                    data_info['answer'] = json_data_i['answer']
-                    data_info['tokens'] = json_data_i['tokens']
-                    data_info['query'] = json_data_i['questions'][random_number-1]['query']
-                    data_info['is_sentence'] = json_data_i['questions'][random_number-1]['is_sentence']
-                    data_info['query_id'] = json_data_i['questions'][random_number-1]['id']
+                    data_info = {
+                        'img_path': img_path,
+                        'depth_path': depth_path,
+                        'msk_path': msk_path,
+                        'masks_idx': json_data_i['masks_idx'],
+                        'with_mask': json_data_i['with_mask'],
+                        'caption': json_data_i['caption'],
+                        'answer': json_data_i['answer'],
+                        'tokens': json_data_i['tokens'],
+                        'query': json_data_i['questions'][random_number - 1]['query'],
+                        'is_sentence': json_data_i['questions'][random_number - 1]['is_sentence'],
+                        'query_id': json_data_i['questions'][random_number - 1]['id'],
+                    }
                     data_list.append(data_info)
 
         self.annotation = data_list

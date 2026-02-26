@@ -175,11 +175,12 @@ class BaseModel(nn.Module):
         llama_tokenizer.pad_token = "$$"
 
         if low_resource:
+            real_device = int(os.environ.get("LOCAL_RANK", low_res_device))
             llama_model = LlamaForCausalLM.from_pretrained(
                 llama_model_path,
                 torch_dtype=torch.float16,
                 load_in_8bit=True,
-                device_map={'': low_res_device}
+                device_map={"": real_device},
             )
         else:
             llama_model = LlamaForCausalLM.from_pretrained(
@@ -189,6 +190,8 @@ class BaseModel(nn.Module):
 
         if lora_r > 0:
             llama_model = prepare_model_for_int8_training(llama_model)
+            lora_kargs.pop("load_in_8bit", None)
+            lora_kargs.pop("device_map", None)
             loraconfig = LoraConfig(
                 r=lora_r,
                 bias="none",
@@ -241,7 +244,6 @@ class LayerNorm(nn.LayerNorm):
         orig_type = x.dtype
         ret = super().forward(x.type(torch.float32))
         return ret.type(orig_type)
-
 
 
 

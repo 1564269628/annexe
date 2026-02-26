@@ -28,7 +28,7 @@ class EGOINTERBuilder(EgoIRGBenchDatasetBuilder):
     eval_dataset_cls = EgoIRGBenchDataset
 
     DATASET_CONFIG_DICT = {
-        "default": "/home/suyuejiao/MiniGPT-4/minigpt4/configs/datasets/egoirgbench/config.yaml"
+        "default": "configs/datasets/egoirgbench/config.yaml"
     }
 
 

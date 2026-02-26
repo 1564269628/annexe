@@ -16,5 +16,8 @@ datasets:
           storage: path/to/test_set
       images:
         storage: path/to/RGB_folder
-        
+      depth:
+        storage: path/to/depth_folder
+      masks:
+        storage: path/to/mask_folder
 
